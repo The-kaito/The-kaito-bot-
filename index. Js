@@ -1,0 +1,45 @@
+# The-kaito-bot-const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
+const qrcode = require('qrcode-terminal');
+const pino = require('pino');
+
+async function startKaito() {
+    const { state, saveCreds } = await useMultiFileAuthState('sesion_kaito');
+    const { version } = await fetchLatestBaileysVersion();
+    const sock = makeWASocket({
+        version,
+        auth: state,
+        printQRInTerminal: true,
+        logger: pino({ level: 'silent' }),
+        browser: ["The Kaito", "Chrome", "1.0.0"]
+    });
+    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('connection.update', async (update) => {
+        const { connection, qr } = update;
+        if (qr) {
+            console.log('📱 QR GENERADO:');
+            qrcode.generate(qr, { small: true });
+        }
+        if (connection === 'open') console.log('✅ THE KAITO ESTÁ EN LÍNEA!');
+        if (connection === 'close') startKaito();
+    });
+    sock.ev.on('messages.upsert', async m => {
+        const msg = m.messages[0];
+        if (!msg.message || msg.key.fromMe) return;
+        const from = msg.key.remoteJid;
+        const body = (msg.message.conversation || msg.message.extendedTextMessage?.text || "").toLowerCase();
+        if (body.startsWith('#') || body.startsWith('.')) {
+            const args = body.slice(1).trim().split(/ +/);
+            const command = args.shift();
+            if (command === 'code') {
+                const num = args[0] ? args[0].replace(/[^0-9]/g, '') : '';
+                if (!num) return sock.sendMessage(from, { text: '❌ Indica el número.' });
+                const code = await sock.requestPairingCode(num);
+                await sock.sendMessage(from, { text: '🔑 CÓDIGO DE 8 DÍGITOS: *' + code + '*' });
+            }
+            if (command === 'ping') await sock.sendMessage(from, { text: '🏓 Activo.' });
+            if (command === 'ayuda') await sock.sendMessage(from, { text: '🤖 *THE KAITO*\n\n#code [numero]\n#ping' });
+        }
+    });
+}
+startKaito();
+npm init -y && npm install@whiskeysockets/baileys qrcode-terminal pino
